@@ -8378,7 +8378,7 @@ var GEO_ITENS = [
      if(rendaModo!=='iso' || !rendaIso.on) return null;
      return geoIsoFC(rendaIso.poly, RENDA_ISO_MAX, rendaIso.calcPerfil||rendaIso.perfil, 'isocrona_renda');
    },
-   vazio:'isócrona desligada ou não calculada'},
+   vazio:'isócrona desligada, não calculada ou fora do modo Isócrona'},
 
   {id:'censo', rotulo:'Setores censitários do recorte', arq:'setores_censo',
    texto:'Um ponto por setor censitário dentro do recorte ativo, com domicílios, moradores e renda — a mesma renda corrigida que o painel mostra. Cada ponto carrega o mês da moeda e de quem é a renda, e o arquivo leva no topo os mesmos avisos da planilha: estado que faltou carregar, área sem setor censitário e margem de borda.',
@@ -9194,8 +9194,8 @@ function expTamanhoTxt(bytes){
 }
 
 // Gera o arquivo da imagem — a MESMA geração para o botão Exportar imagem e
-// para o Pacote para apresentação, para que o PNG do pacote nunca seja
-// diferente do que o botão entregaria com as mesmas escolhas da gaveta.
+// para o Pacote para apresentação, para que a imagem do pacote seja a que o
+// botão entregaria no mesmo tamanho (o formato do pacote é sempre PNG).
 // Devolve {blob, F (pedido), saida (o que o navegador gravou), w, h}.
 // `fmtForcado` troca só o formato (o pacote usa sempre PNG: WebP não entra
 // num PowerPoint, e é para lá que o pacote vai); o tamanho segue a gaveta.
@@ -9480,9 +9480,14 @@ function pacoteInstrucoes(d){
       : 'Ela NÃO está em 16:9 ('+img.proporcao+'): mantenha a proporção dela e deixe margem onde sobrar, '+
         'em vez de esticar ou cortar.')+
     pacoteGeometriasTxt(d)+
-    (d.imagens_kmz ? ' Dentro das áreas aparece a imagem que veio no KMZ ('+
-      d.imagens_kmz.map(function(x){ return x.nome; }).join(', ')+'): ela faz parte do mapa, não a trate como '+
-      'uma foto à parte.' : ''));
+    // Os NOMES das imagens não entram aqui: vêm do <name> de um KMZ de
+    // terceiros, e este é o arquivo que o outro Claude é mandado SEGUIR —
+    // um nome com quebra de linha viraria um "## Regras" falso. Os nomes
+    // ficam em dados.json, que é dado.
+    (d.imagens_kmz ? ' No mapa aparece também '+(d.imagens_kmz.length>1 ? d.imagens_kmz.length+' imagens que vieram'
+      : 'uma imagem que veio')+' em KMZ (planta, foto; lista em `imagens_kmz`): '+
+      (d.imagens_kmz.length>1 ? 'elas fazem' : 'ela faz')+' parte do mapa, não '+
+      (d.imagens_kmz.length>1 ? 'as trate como fotos' : 'a trate como uma foto')+' à parte.' : ''));
   if(a.total_areas){
     L.push(n+++'. **As áreas.** Uma tabela com `areas.grupos` (nome, número de áreas e hectares) e o total '+
       '(`areas.total_hectares_txt` em `areas.total_areas` áreas). Use a `cor` de cada grupo como marcador ao '+
@@ -9506,8 +9511,8 @@ function pacoteInstrucoes(d){
   if(r){
     if(r.avisos.length){
       L.push('- **Este pacote tem '+(r.avisos.length>1 ? r.avisos.length+' avisos' : 'um aviso')+
-        ' sobre a análise de renda** (`renda.avisos`). Cada aviso vai **visível no slide de renda**, '+
-        'perto dos números — não em nota de rodapé nem em anotação do apresentador:');
+        ' sobre a análise de renda** (`renda.avisos`). Cada aviso vai **visível no slide dos números do recorte**, '+
+        'perto deles — não em nota de rodapé nem em anotação do apresentador:');
       r.avisos.forEach(function(v){ L.push('  - **'+v.titulo+'** — '+v.texto); });
     }
     L.push('- **Todo número de renda leva as premissas junto** (de que mês é a moeda, se foi corrigida, '+
@@ -9532,9 +9537,13 @@ async function pacoteGerar(btn){
     // estado lido no instante da captura (ver pacoteImagem)
     var q=null, folhas=null, dados=null;
     var r = await expProduzir('png', function(){
+      // roda dentro da geração da imagem: um erro AQUI é dos dados, e sem
+      // trocar a etapa o aviso mandaria diminuir a imagem — a coisa errada
+      etapa='dados';
       q=pacoteRendaQ();
       folhas=q ? rendaPlanilhaFolhas(q) : null;
       dados=pacoteDados(q, folhas);
+      etapa='imagem';
     });
     etapa='pacote';
     var nomeImg='mapa.'+r.saida.ext;
