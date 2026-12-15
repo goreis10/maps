@@ -14,10 +14,12 @@ Esta atualização inclui os seguintes aprimoramentos e correções de erros:
   PowerPoint prontos: envie o arquivo e escreva *"Siga o arquivo
   instrucoes.md"*.
 - **Dentro do .zip:**
-  - `mapa.png` — **a mesma imagem** que o botão Exportar imagem geraria, com o
-    formato e o tamanho escolhidos na gaveta e as legendas dentro dela;
-  - `dados.json` — as áreas (por grupo, com hectares e a cor de cada uma no
-    mapa), os raios e as isócronas desenhados e as imagens de KMZ visíveis;
+  - `mapa.png` — **a mesma imagem** que o botão Exportar imagem geraria, no
+    tamanho escolhido na gaveta e com as legendas dentro dela, **sempre em PNG**
+    (WebP não entra no PowerPoint);
+  - `dados.json` — as áreas (por grupo e uma a uma, com hectares e a cor que
+    cada uma tem no mapa), os raios e as isócronas desenhados e as imagens de KMZ
+    visíveis;
   - `instrucoes.md` — o texto que diz ao Claude que slides montar e com que
     regras: usar os números exatamente como vieram, não esticar nem cortar a
     imagem, não tirar conclusões que os dados não sustentam;
@@ -32,6 +34,9 @@ Esta atualização inclui os seguintes aprimoramentos e correções de erros:
   em nota de rodapé.
 - **A proporção da imagem é avisada.** Se o mapa não está em 16:9, as instruções
   pedem para manter a proporção e deixar margem, em vez de esticar ou cortar.
+- **Correção em Exportar dados:** a isócrona do Mapa de renda não sai mais no
+  GeoJSON quando está escondida — ao voltar do modo Isócrona para Raio ela some
+  do mapa, mas continuava sendo oferecida para baixar.
 
 ---
 
