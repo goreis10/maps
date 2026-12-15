@@ -47,7 +47,9 @@
   • Reset ............... resetPadrao()    — restaura o padrão MOSAICO
   • Planilha da renda ... rdXlsx -> xlsxLivro() (.xlsx é ZIP de XML;
                           o JSZip já está na página para os KMZ)
-  • Exportar imagem ..... btnExport abre #drawerExport; expGerar()
+  • Exportar imagem ..... btnExport abre #drawerExport; expProduzir() gera,
+                          expGerar baixa; pacoteGerar() monta o .zip para
+                          apresentação (imagem + dados.json + instrucoes.md)
                           (PNG/JPEG/WebP, múltiplo ou largura exata,
                           expPrever() diz o tamanho antes de gerar)
   • Exportar dados ...... btnDados abre #drawerDados; GEO_ITENS +
@@ -595,6 +597,8 @@
   .rd-load{border:0;border-radius:9px;padding:9px var(--sp-3);width:100%;cursor:pointer;background:var(--ink);
     color:#fff;font:700 var(--fs-2) 'Archivo',sans-serif}
   .rd-load:disabled{opacity:.6;cursor:wait}
+  /* Botão secundário: o principal da gaveta continua sendo Exportar imagem. */
+  .rd-load.ghost{background:var(--paper);color:var(--ink);border:1px solid var(--line)}
 
   /* janela de configurações (abre ao clicar no nome) */
   .cfg-overlay{position:fixed;inset:0;z-index:2000;background:rgba(28,25,23,.38);
@@ -1344,6 +1348,15 @@
         <button class="rd-load" id="expGerar">Exportar imagem</button></div>
       <div class="e-hint">A imagem sai com <b>o enquadramento que está na tela</b> — a
         proporção é a da janela do mapa, não do formato escolhido. Enquadre antes de exportar.</div>
+
+      <!-- Pacote para apresentação (3.13): a mesma imagem, com os dados e um
+           texto de instruções para outro Claude montar os slides. -->
+      <div class="e-subhead">Para apresentação</div>
+      <div class="e-row"><button class="rd-load ghost" id="expPacote" type="button">Pacote para apresentação (.zip)</button></div>
+      <div class="e-hint">Um .zip com <b>esta mesma imagem</b> (sempre em PNG), os <b>dados do mapa</b> (áreas,
+        raio, isócrona e, se o Mapa de renda estiver ativo, a análise com as premissas e avisos)
+        e um <b>texto de instruções</b>. Envie o .zip ao Claude e escreva: <i>“Siga o arquivo
+        instrucoes.md”</i>.</div>
       <details class="e-info"><summary>Como escolher formato e tamanho</summary><div>
         <p><b>PNG</b> não perde nada e é o certo para apresentação e impressão; é também o
         arquivo maior. <b>JPEG</b> abre em tudo e pesa uma fração disso, ao custo de borrões
@@ -4824,6 +4837,7 @@ var FEATURE_PLANS = {
   edicao:          'free',   // abrir a aba de "Edição" (seções restritas lá)
   uploadKmz:       'basic',  // enviar arquivos KMZ/KML — Basic+ apenas
   exportar:        'free',   // exportar a imagem (formato e tamanho)
+  pacote:          'free',   // Pacote para apresentação (.zip) — mesma imagem + dados
   cores:           'free',   // paletas de cores pré-definidas
   mapaRenda:       'pro',    // "Mapa de renda" — Pro+ apenas
   isocrona:        'pro',    // "Isócrona" — Pro+ apenas
@@ -4856,6 +4870,7 @@ var FEATURE_ROTULOS = {
   cores:           'Paletas de cores do mapa',
   satelite:        'Fundo de satélite',
   exportar:        'Exportar imagem (PNG, JPEG e WebP, até 4×)',
+  pacote:          'Pacote para apresentação (imagem, dados e instruções)',
   editarDados:     'Editar os dados da conta',
   uploadKmz:       'Importar arquivos KMZ/KML',
   secMapa:         'Cores do fundo do mapa',
@@ -4890,6 +4905,7 @@ var FEATURE_ELEMENTS = {
   edicao:          ['#chipEdit'],
   uploadKmz:       ['#addKmz', '#addKmz2'],
   exportar:        ['#btnExport'],
+  pacote:          ['#expPacote'],
   cores:           ['#btnCores'],
   mapaRenda:       ['#btnRenda'],
   isocrona:        ['#btnIso'],
@@ -8356,10 +8372,13 @@ var GEO_ITENS = [
   {id:'isoRenda', rotulo:'Isócrona do Mapa de renda', arq:'isocrona_renda',
    texto:'A isócrona da gaveta Mapa de renda, a que define o recorte da análise. Mesmas regras da de cima.',
    monta:function(){
-     if(!rendaIso.on) return null;
+     // Desenhada só no modo isócrona (aplicarRendaIso: rendaModo==='iso' &&
+     // rendaIso.on). Voltar para Raio não desliga rendaIso.on, então testar
+     // só o flag exportava uma isócrona que não estava no mapa.
+     if(rendaModo!=='iso' || !rendaIso.on) return null;
      return geoIsoFC(rendaIso.poly, RENDA_ISO_MAX, rendaIso.calcPerfil||rendaIso.perfil, 'isocrona_renda');
    },
-   vazio:'isócrona desligada ou não calculada'},
+   vazio:'isócrona desligada, não calculada ou fora do modo Isócrona'},
 
   {id:'censo', rotulo:'Setores censitários do recorte', arq:'setores_censo',
    texto:'Um ponto por setor censitário dentro do recorte ativo, com domicílios, moradores e renda — a mesma renda corrigida que o painel mostra. Cada ponto carrega o mês da moeda e de quem é a renda, e o arquivo leva no topo os mesmos avisos da planilha: estado que faltou carregar, área sem setor censitário e margem de borda.',
@@ -9174,11 +9193,18 @@ function expTamanhoTxt(bytes){
   return Math.max(1, Math.round(bytes/1024)).toLocaleString('pt-BR')+' KB';
 }
 
-document.getElementById('expGerar').onclick = async function(){
-  if(!map){ toast('O mapa ainda não carregou.'); return; }
-  var btn=this, rotulo=btn.textContent;
-  btn.disabled=true; btn.textContent='Gerando…';
-  var F = expFmtDe(exp.fmt) || EXP_FMT.png;
+// Gera o arquivo da imagem — a MESMA geração para o botão Exportar imagem e
+// para o Pacote para apresentação, para que a imagem do pacote seja a que o
+// botão entregaria no mesmo tamanho (o formato do pacote é sempre PNG).
+// Devolve {blob, F (pedido), saida (o que o navegador gravou), w, h}.
+// `fmtForcado` troca só o formato (o pacote usa sempre PNG: WebP não entra
+// num PowerPoint, e é para lá que o pacote vai); o tamanho segue a gaveta.
+// `aoCapturar` roda no MESMO instante síncrono em que o quadro é lido —
+// depois do 'idle', antes de copiar o canvas —, para o pacote descrever
+// exatamente o mapa que está na imagem (ver pacoteGerar).
+// Lança em erro; quem chama decide o que dizer (expErroTxt).
+async function expProduzir(fmtForcado, aoCapturar){
+  var F = (fmtForcado && expFmtDe(fmtForcado)) || expFmtDe(exp.fmt) || EXP_FMT.png;
   var escala = expEscalaPedida();
   var dprDesc = Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
   var copia=null;
@@ -9197,6 +9223,7 @@ document.getElementById('expGerar').onclick = async function(){
       map.once('idle', function(){ clearTimeout(t); res(); });
     });
 
+    if(aoCapturar) aoCapturar();
     var base = map.getCanvas();
     copia = expComporLegendas(base);
     var blob = await expParaBlob(copia || base, F.mime, F.q ? exp.qual/100 : undefined);
@@ -9207,23 +9234,9 @@ document.getElementById('expGerar').onclick = async function(){
     // PNG por dentro — a falha que a sonda existe para evitar, pela outra
     // porta. O blob diz o que ele é; basta perguntar.
     var saida = (blob.type && blob.type !== F.mime) ? (expFmtDe(expExtDe(blob.type)) || F) : F;
-    if(saida !== F) toast('Este navegador gravou em '+saida.ext.toUpperCase()+
-                          ' — não sabe gerar '+F.ext.toUpperCase()+'.');
-
-    var dim = base.width+'x'+base.height;
-    baixarBlob(blob, 'MakerMap_mapa_'+new Date().toISOString().slice(0,10)+'_'+dim+'.'+saida.ext, 'imagem');
-    if(saida === F) toast(F.ext.toUpperCase()+' exportado · '+nfInt(base.width)+'×'+nfInt(base.height)+
-          ' px · '+expTamanhoTxt(blob.size));
-  }catch(err){
-    console.error(err);
-    // Nem toda falha é de tamanho. Mandar diminuir a imagem quando o
-    // navegador bloqueou a leitura do canvas (configuração endurecida,
-    // extensão anti-impressão digital) culpa a coisa errada, que é o pior
-    // modo de falha — o mesmo cuidado que pintarLegendaIso() já tomava.
-    var nome = err && err.name;
-    toast(nome==='SecurityError' || nome==='InvalidStateError'
-      ? 'Este navegador bloqueou a leitura do mapa para gerar a imagem.'
-      : 'Falha ao exportar. Tente um tamanho menor.');
+    // largura/altura lidas AQUI, antes do finally devolver o mapa à escala
+    // da tela — depois dele o canvas já é o da janela.
+    return {blob:blob, F:F, saida:saida, w:base.width, h:base.height};
   }finally{
     expExportando = false;
     // Ordem importa: devolver o devicePixelRatio e redimensionar ANTES de
@@ -9233,10 +9246,328 @@ document.getElementById('expGerar').onclick = async function(){
     else delete window.devicePixelRatio;
     map.resize();
     if(copia){ copia.width=0; copia.height=0; }
+  }
+}
+// Nem toda falha é de tamanho. Mandar diminuir a imagem quando o
+// navegador bloqueou a leitura do canvas (configuração endurecida,
+// extensão anti-impressão digital) culpa a coisa errada, que é o pior
+// modo de falha — o mesmo cuidado que pintarLegendaIso() já tomava.
+function expErroTxt(err){
+  var nome = err && err.name;
+  return nome==='SecurityError' || nome==='InvalidStateError'
+    ? 'Este navegador bloqueou a leitura do mapa para gerar a imagem.'
+    : 'Falha ao exportar. Tente um tamanho menor.';
+}
+document.getElementById('expGerar').onclick = async function(){
+  if(!map){ toast('O mapa ainda não carregou.'); return; }
+  // Dois botões na mesma gaveta geram imagem. Duas expProduzir() ao mesmo
+  // tempo fariam a segunda guardar a escala falsa da primeira como a
+  // "original" e devolvê-la no finally: o mapa ficava preso em N× até
+  // recarregar a página. Uma geração por vez.
+  if(expExportando){ toast('Aguarde a exportação em andamento.'); return; }
+  var btn=this, rotulo=btn.textContent;
+  btn.disabled=true; btn.textContent='Gerando…';
+  try{
+    var r = await expProduzir();
+    if(r.saida !== r.F) toast('Este navegador gravou em '+r.saida.ext.toUpperCase()+
+                              ' — não sabe gerar '+r.F.ext.toUpperCase()+'.');
+    baixarBlob(r.blob, 'MakerMap_mapa_'+new Date().toISOString().slice(0,10)+'_'+r.w+'x'+r.h+'.'+r.saida.ext, 'imagem');
+    if(r.saida === r.F) toast(r.F.ext.toUpperCase()+' exportado · '+nfInt(r.w)+'×'+nfInt(r.h)+
+          ' px · '+expTamanhoTxt(r.blob.size));
+  }catch(err){
+    console.error(err);
+    toast(expErroTxt(err));
+  }finally{
     btn.disabled=false; btn.textContent=rotulo;
     expSync();
   }
 };
+
+// ══════════════════════════════════════════════════════════════════
+//  PACOTE PARA APRESENTAÇÃO (3.13)
+//
+//  Um .zip para levar a outro Claude montar slides: a imagem (a MESMA do
+//  botão Exportar imagem, via expProduzir), dados.json com os números do
+//  mapa, instrucoes.md com o que fazer e, com o Mapa de renda ativo, a
+//  própria planilha da análise.
+//
+//  Três regras, as mesmas dos outros arquivos que o produto entrega:
+//  1. SÓ O QUE ESTÁ NO MAPA. Grupo desligado, raio sem o chip, isócrona
+//     escondida e imagem do KMZ oculta não entram — o pacote descreve a
+//     imagem que vai junto, e um número sobre algo que não aparece nela
+//     seria um slide contradizendo o outro.
+//  2. NÚMERO DE RENDA TEM UMA FONTE SÓ. O resumo e as faixas do dados.json
+//     são as LINHAS da planilha (rendaPlanilhaFolhas), convertidas em texto
+//     com os mesmos formatos que o Excel mostra. Uma segunda montagem dos
+//     números aqui seria a cópia que um dia discorda da planilha — o mesmo
+//     defeito que censoMargemNivel() e censoQAtual() existem para evitar.
+//     Os avisos saem dessas mesmas linhas, na mesma ordem.
+//  3. NÚMERO JÁ FORMATADO. Quem lê é outro modelo montando um slide; "R$
+//     4.500" e "38,1%" não têm como ser lidos errado, 0.381 tem (fração ou
+//     percentual?). O que não é dinheiro nem percentual vai também como
+//     número cru onde serve para conta (hectares, km, pixels).
+// ══════════════════════════════════════════════════════════════════
+function pacoteCelula(c){
+  if(c==null) return null;
+  if(c.t!=='n') return String(c.v);
+  var E=XLSX_EST, v=c.v;
+  // Os mesmos formatos de XLSX_ESTILOS: #,##0 · "R$" #,##0 · 0.0% · #,##0.00
+  if(c.s===E.RS)  return 'R$ '+nfInt(v);
+  if(c.s===E.PCT) return (v*100).toLocaleString('pt-BR',{minimumFractionDigits:1, maximumFractionDigits:1})+'%';
+  if(c.s===E.DEC) return v.toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2});
+  return nfInt(v);
+}
+// Linhas da planilha → listas de textos; linha vazia (o espaçador) sai.
+// Uma linha sem rótulo continua a de cima (na planilha, "Densidade por km²"
+// tem dom/km² e, embaixo, pess/km² com a primeira célula vazia): fora da
+// planilha, uma linha ['', '1.234', 'pess/km²'] não diz de quê é o número.
+function pacoteLinhas(linhas){
+  var out=[], rot='';
+  (linhas||[]).forEach(function(l){
+    var r=(l||[]).map(pacoteCelula);
+    while(r.length && r[r.length-1]==null) r.pop();
+    if(!r.length) return;
+    if(r[0]==null && r.length>1) r[0]=rot; else rot=r[0];
+    out.push(r.map(function(x){ return x==null ? '' : x; }));
+  });
+  return out;
+}
+// Na planilha, cada aviso é uma linha "ATENÇÃO…" seguida da linha com o texto.
+function pacoteAvisos(linhas){
+  var av=[];
+  for(var i=0;i<linhas.length;i++){
+    if(/^ATENÇÃO/.test(linhas[i][0]||'') && linhas[i+1])
+      av.push({titulo:linhas[i][0], texto:linhas[i+1][0]});
+  }
+  return av;
+}
+// A análise de renda, se ela está no mapa — o mesmo portão de geoCensoFC.
+function pacoteRendaQ(){
+  if(!rendaAtivo() || !CENSO || censoStatus!=='ok') return null;
+  var q=censoQAtual();
+  return (q && !q.vazio && q.setores>0) ? q : null;
+}
+function pacoteAreas(){
+  var grs=[], lista=[], totHa=0, totN=0;
+  Object.keys(grupos).filter(function(m){ return grupos[m].on; })
+    .sort(function(a,b){ return grupos[b].ha - grupos[a].ha; })
+    .forEach(function(m){
+      var g=grupos[m];
+      // Grupo de KMZ só com imagem tem 0 áreas: é dono da imagem, não uma
+      // linha "0 áreas · 0,0 ha" na tabela. A imagem vai em imagens_kmz.
+      if(!g.n) return;
+      var fs=DATA.features.filter(function(f){ return f.properties.municipio===m; });
+      // A cor que o mapa pinta (cor_final): Por cidade muda todas as áreas
+      // do grupo, Por área muda uma. A do grupo é a que mais áreas têm — a
+      // da primeira área daria ao grupo a cor de uma exceção.
+      var cont={};
+      fs.forEach(function(f){ var c=f.properties.cor_final; if(c) cont[c]=(cont[c]||0)+1; });
+      var cor=Object.keys(cont).sort(function(x,y){ return cont[y]-cont[x]; })[0] || CORES[m] || null;
+      grs.push({nome:m, areas:g.n, hectares:+(+g.ha).toFixed(1), hectares_txt:fmt(+g.ha)+' ha', cor:cor});
+      totHa+= +g.ha; totN+=g.n;
+      fs.forEach(function(f){
+        var pr=f.properties;
+        lista.push({nome:pr.nome, grupo:m, cor:pr.cor_final||cor,
+          tipo: pr.tipo==='poligono' ? 'área' : (pr.tipo==='linha' ? 'traçado linear' : 'ponto'),
+          hectares: pr.tipo==='poligono' ? pr.area_ha : null,
+          hectares_txt: pr.tipo==='poligono' ? fmt(pr.area_ha)+' ha' : null});
+      });
+    });
+  return {total_areas:totN, total_hectares:+totHa.toFixed(1), total_hectares_txt:fmt(totHa)+' ha',
+          grupos:grs, lista:lista};
+}
+// "se alcança de carro", não "se alcança carro": isoPerfilNome() é rótulo
+// de botão; aqui a frase vai para o título de um slide.
+function pacoteMeio(k){
+  return ({'driving-car':'de carro', 'driving-hgv':'de caminhão',
+           'cycling-regular':'de bicicleta', 'foot-walking':'a pé'})[k] || 'de carro';
+}
+function pacotePaletaNome(){
+  var b=document.querySelector('.pal-btn[data-pal="'+paletaAtual+'"] .pal-txt');
+  var t=b && b.firstChild && b.firstChild.textContent;
+  return (t && t.trim()) || paletaAtual;
+}
+// O ESTADO É LIDO NO INSTANTE DA CAPTURA: a geração espera o mapa assentar
+// (até 20 s), e um chip mexido nesse meio faria o dados.json descrever um
+// mapa e o PNG mostrar outro. Ler antes da imagem não resolve (a janela
+// vira os 20 s inteiros); ler depois deixa a da codificação. pacoteGerar
+// monta o estado pelo `aoCapturar` de expProduzir, síncrono com a leitura
+// do canvas, e só preenche a `imagem` depois, com pacoteImagem().
+function pacoteImagem(nome, w, h){
+  return {arquivo:nome, formato:'PNG', largura_px:w, altura_px:h,
+          proporcao:(w/h).toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2})+' : 1',
+          proporcao_16x9: Math.abs(w/h - 16/9) < 0.03};
+}
+function pacoteDados(q, folhas){
+  var agora=new Date();
+  var d={
+    origem:'Maker Map '+VERSAO,
+    gerado_em:agora.toLocaleString('pt-BR'),
+    observacao:'Só o que estava ligado no mapa no momento da exportação, que é o que aparece na imagem.',
+    imagem:null,
+    paleta:pacotePaletaNome(),
+    areas:pacoteAreas()
+  };
+  var ch=document.getElementById('chipRaio');
+  if(ch && ch.classList.contains('on'))
+    d.raio={km:raioKm, km_txt:fmt(raioKm)+' km',
+            centro:{lon:+(+centroRaio[0]).toFixed(5), lat:+(+centroRaio[1]).toFixed(5)}};
+  if(iso.on && iso.poly)
+    d.isocrona={meio:pacoteMeio(iso.calcPerfil||iso.perfil), minutos:(iso.calcMin||isoMinutos()).slice(),
+                observacao:'Tempo de deslocamento pelas ruas, sem considerar trânsito.'};
+  // As duas geometrias do Mapa de renda entram pelos MESMOS testes de
+  // GEO_ITENS e de aplicarRaioRenda/aplicarRendaIso: o círculo é desenhado
+  // sempre que ligado, nos dois modos; a isócrona, só no modo isócrona
+  // (voltar para Raio não desliga rendaIso.on). Uma imagem com dois
+  // círculos descrita como tendo um faria o outro Claude nomear o errado.
+  if(rendaRaio.on)
+    d.raio_renda={km:+rendaRaio.km, km_txt:fmt(+rendaRaio.km)+' km',
+                  centro:{lon:+(+rendaRaio.centro[0]).toFixed(5), lat:+(+rendaRaio.centro[1]).toFixed(5)}};
+  if(rendaModo==='iso' && rendaIso.on && rendaIso.poly)
+    d.isocrona_renda={meio:pacoteMeio(rendaIso.calcPerfil||rendaIso.perfil),
+                      minutos:(rendaIso.calcMin||rendaIsoMinutos()).slice(),
+                      observacao:'Tempo de deslocamento pelas ruas, sem considerar trânsito.'};
+  var imgs=PLANTAS.filter(plantaVisivel).map(function(p){ return {nome:p.nome, grupo:p.grupo}; });
+  if(imgs.length) d.imagens_kmz=imgs;
+  if(q && folhas){
+    var resumo=pacoteLinhas(folhas[0].linhas);
+    d.renda={
+      recorte: rendaModo==='iso' ? 'isócrona' : 'raio',
+      // O IBGE não divulga renda de NENHUM setor do recorte: não há média,
+      // mediana, classe nem faixas — as instruções mudam o slide de renda.
+      sem_renda: q.faixaTot===0,
+      recorte_txt: (rendaModo==='iso' ? 'Dentro da isócrona: ' : 'Dentro do raio: ')+rendaRecorteTxt(),
+      avisos: pacoteAvisos(resumo),
+      premissas: censoPremissas().map(function(p){ return {item:p[0], valor:p[1]}; }),
+      resumo: resumo,
+      faixas: folhas[1] ? pacoteLinhas(folhas[1].linhas) : null,
+      planilha:'renda.xlsx'
+    };
+  }
+  return d;
+}
+// O que a imagem mostra além das áreas, numa frase para o slide do mapa.
+function pacoteGeometriasTxt(d){
+  var g=[];
+  if(d.raio) g.push('um raio de '+d.raio.km_txt+' (Edição)');
+  if(d.raio_renda) g.push('um raio de '+d.raio_renda.km_txt+' (Mapa de renda)');
+  var iso_=function(x){ return 'uma isócrona — o que se alcança '+x.meio+' em '+
+    x.minutos.join(' e ')+' min, sem considerar trânsito'; };
+  if(d.isocrona) g.push(iso_(d.isocrona)+' (Edição)');
+  if(d.isocrona_renda) g.push(iso_(d.isocrona_renda)+' (Mapa de renda)');
+  if(!g.length) return '';
+  return ' Além das áreas, a imagem mostra '+(g.length>1
+    ? g.slice(0,-1).join('; ')+' e '+g[g.length-1] : g[0])+
+    '. Diga isso no título ou no subtítulo'+(g.length>1 ? ', sem trocar um pelo outro' : '')+'.';
+}
+function pacoteInstrucoes(d){
+  var L=[], img=d.imagem, a=d.areas, r=d.renda;
+  L.push('# Instruções para montar a apresentação', '');
+  L.push('Estes arquivos vieram do **'+d.origem+'** em '+d.gerado_em+'. Monte slides de PowerPoint '+
+    '(16:9) com eles. Se junto deste pacote vier um arquivo .pptx, acrescente os slides a ele, '+
+    'seguindo o modelo dele; senão, crie uma apresentação nova.', '');
+  L.push('## Arquivos', '');
+  L.push('- `'+img.arquivo+'` — a imagem do mapa, '+nfInt(img.largura_px)+' × '+nfInt(img.altura_px)+
+    ' px (proporção '+img.proporcao+').');
+  L.push('- `dados.json` — os números do mapa, já formatados como devem aparecer no slide.');
+  if(r) L.push('- `renda.xlsx` — a análise de renda completa, em planilha. É a mesma fonte do bloco `renda` do dados.json.');
+  L.push('', '## Slides', '');
+  var n=1;
+  L.push(n+++'. **O mapa.** A imagem `'+img.arquivo+'` grande, sem cortar, sem esticar, sem recolorir e '+
+    'sem nada desenhado por cima dela — legendas e rótulos já estão dentro da imagem. '+
+    (img.proporcao_16x9
+      ? 'Ela já está em 16:9: pode ocupar o slide inteiro.'
+      : 'Ela NÃO está em 16:9 ('+img.proporcao+'): mantenha a proporção dela e deixe margem onde sobrar, '+
+        'em vez de esticar ou cortar.')+
+    pacoteGeometriasTxt(d)+
+    // Os NOMES das imagens não entram aqui: vêm do <name> de um KMZ de
+    // terceiros, e este é o arquivo que o outro Claude é mandado SEGUIR —
+    // um nome com quebra de linha viraria um "## Regras" falso. Os nomes
+    // ficam em dados.json, que é dado.
+    (d.imagens_kmz ? ' No mapa aparece também '+(d.imagens_kmz.length>1 ? d.imagens_kmz.length+' imagens que vieram'
+      : 'uma imagem que veio')+' em KMZ (planta, foto; lista em `imagens_kmz`): '+
+      (d.imagens_kmz.length>1 ? 'elas fazem' : 'ela faz')+' parte do mapa, não '+
+      (d.imagens_kmz.length>1 ? 'as trate como fotos' : 'a trate como uma foto')+' à parte.' : ''));
+  if(a.total_areas){
+    L.push(n+++'. **As áreas.** Uma tabela com `areas.grupos` (nome, número de áreas e hectares) e o total '+
+      '(`areas.total_hectares_txt` em `areas.total_areas` áreas). Use a `cor` de cada grupo como marcador ao '+
+      'lado do nome: é a cor que ele tem no mapa. Se houver muitas linhas em `areas.lista`, prefira a tabela '+
+      'por grupo e deixe a lista para um slide de anexo.');
+  }
+  if(r && r.sem_renda){
+    L.push(n+++'. **Domicílios e pessoas** ('+r.recorte_txt.toLowerCase()+'). O IBGE não divulga a renda '+
+      'de nenhum setor deste recorte: use de `renda.resumo` só domicílios, pessoas e densidade, e a frase que '+
+      'explica a ausência de renda. **Não escreva renda média, mediana, classe nem faixas** — não existem aqui.');
+  } else if(r){
+    L.push(n+++'. **Perfil de renda** ('+r.recorte_txt.toLowerCase()+'). Os números de `renda.resumo` '+
+      '(domicílios, pessoas, renda média e mediana, classe, densidade). As premissas de `renda.premissas` '+
+      'vão no rodapé deste slide, sempre.');
+    if(r.faixas) L.push(n+++'. **Domicílios por faixa de renda.** Um gráfico de barras com `renda.faixas` '+
+      '(faixa, domicílios e % da base). Diga qual é a base: domicílios com renda informada.');
+  }
+  L.push('', '## Regras', '');
+  L.push('- **Use os números exatamente como estão no dados.json.** Eles já estão formatados. Não '+
+    'recalcule, não arredonde de outro jeito e não acrescente nenhum número que não esteja lá.');
+  if(r){
+    if(r.avisos.length){
+      L.push('- **Este pacote tem '+(r.avisos.length>1 ? r.avisos.length+' avisos' : 'um aviso')+
+        ' sobre a análise de renda** (`renda.avisos`). Cada aviso vai **visível no slide dos números do recorte**, '+
+        'perto deles — não em nota de rodapé nem em anotação do apresentador:');
+      r.avisos.forEach(function(v){ L.push('  - **'+v.titulo+'** — '+v.texto); });
+    }
+    L.push('- **Todo número de renda leva as premissas junto** (de que mês é a moeda, se foi corrigida, '+
+      'de quem é a renda). Sem elas, o mesmo número vira outro.');
+    L.push('- A renda do Censo é a do **responsável pelo domicílio**, a menos que as premissas digam que '+
+      'é uma estimativa domiciliar. Não chame de "renda familiar" o que não é.');
+  }
+  L.push('- Não tire conclusões que os dados não sustentam (por exemplo, "região de alto padrão") sem '+
+    'dizer que é uma leitura sua.');
+  L.push('- Escreva em português.');
+  L.push('');
+  return L.join('\n');
+}
+async function pacoteGerar(btn){
+  if(!map){ toast('O mapa ainda não carregou.'); return; }
+  if(typeof JSZip==='undefined'){ toast('O JSZip não carregou (rede): o pacote não pode ser montado.'); return; }
+  if(expExportando){ toast('Aguarde a exportação em andamento.'); return; }   // ver o botão Exportar imagem
+  var rotulo=btn.textContent;
+  btn.disabled=true; btn.textContent='Gerando…';
+  var etapa='imagem';
+  try{
+    // estado lido no instante da captura (ver pacoteImagem)
+    var q=null, folhas=null, dados=null;
+    var r = await expProduzir('png', function(){
+      // roda dentro da geração da imagem: um erro AQUI é dos dados, e sem
+      // trocar a etapa o aviso mandaria diminuir a imagem — a coisa errada
+      etapa='dados';
+      q=pacoteRendaQ();
+      folhas=q ? rendaPlanilhaFolhas(q) : null;
+      dados=pacoteDados(q, folhas);
+      etapa='imagem';
+    });
+    etapa='pacote';
+    var nomeImg='mapa.'+r.saida.ext;
+    dados.imagem=pacoteImagem(nomeImg, r.w, r.h);
+    var zip=new JSZip();
+    zip.file(nomeImg, r.blob);
+    zip.file('dados.json', JSON.stringify(dados, null, 2), {compression:'DEFLATE'});
+    zip.file('instrucoes.md', pacoteInstrucoes(dados), {compression:'DEFLATE'});
+    if(folhas) zip.file('renda.xlsx', await xlsxLivro(folhas));
+    var z=await zip.generateAsync({type:'blob', mimeType:'application/zip', createFolders:false});
+    baixarBlob(z, 'MakerMap_apresentacao_'+new Date().toISOString().slice(0,10)+'.zip', 'pacote');
+    toast('Pacote baixado · '+expTamanhoTxt(z.size)+' · envie ao Claude e peça: “Siga o arquivo instrucoes.md”.');
+  }catch(err){
+    console.error(err);
+    toast(etapa==='imagem' ? expErroTxt(err) : 'Falha ao montar o pacote.');
+  }finally{
+    btn.disabled=false; btn.textContent=rotulo;
+    expSync();
+  }
+}
+(function(){
+  var b=document.getElementById('expPacote');
+  if(b) b.onclick=function(){ pacoteGerar(b); };
+})();
 
 // ── Conta, Configurações, Salvar Projeto e Meus Projetos ──
 (function(){
@@ -9535,6 +9866,11 @@ document.getElementById('expGerar').onclick = async function(){
 // Data = dia em que a versão foi ao ar (merge no main).
 // ══════════════════════════════════════════════════════════════════
 const NOVIDADES = [
+  {v:'3.13', data:'2026-12-15', titulo:'Pacote para apresentação', itens:[
+    'Exportar imagem: baixe um .zip com o mapa, os dados e as instruções para montar slides.',
+    'Envie o .zip ao Claude e peça "Siga o arquivo instrucoes.md": ele monta a apresentação de PowerPoint.',
+    'Com o Mapa de renda ativo, o pacote leva a análise com as premissas e os avisos.',
+    'Exportar dados: a isócrona do Mapa de renda escondida não sai mais no GeoJSON.']},
   {v:'3.12', data:'2026-11-25', titulo:'Novidades', itens:[
     'Depois de cada atualização, esta janela mostra o que mudou no Maker Map.',
     'Configurações: veja a versão em uso e abra as novidades quando quiser.']},
