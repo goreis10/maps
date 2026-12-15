@@ -5,6 +5,36 @@ Numeração no estilo iOS (`MAIOR.MENOR.CORREÇÃO`). A convenção está descri
 
 ---
 
+## Maker Map 3.13 — Pacote para apresentação
+
+Esta atualização inclui os seguintes aprimoramentos e correções de erros:
+
+- **Novo botão "Pacote para apresentação (.zip)"**, na gaveta Exportar imagem. Ele
+  baixa um .zip para você entregar a outro Claude e receber de volta os slides de
+  PowerPoint prontos: envie o arquivo e escreva *"Siga o arquivo
+  instrucoes.md"*.
+- **Dentro do .zip:**
+  - `mapa.png` — **a mesma imagem** que o botão Exportar imagem geraria, com o
+    formato e o tamanho escolhidos na gaveta e as legendas dentro dela;
+  - `dados.json` — as áreas (por grupo, com hectares e a cor de cada uma no
+    mapa), os raios e as isócronas desenhados e as imagens de KMZ visíveis;
+  - `instrucoes.md` — o texto que diz ao Claude que slides montar e com que
+    regras: usar os números exatamente como vieram, não esticar nem cortar a
+    imagem, não tirar conclusões que os dados não sustentam;
+  - com o **Mapa de renda ativo**, também a **planilha da análise**, e o
+    dados.json traz os mesmos números dela, já formatados como no Excel.
+- **Só entra o que está no mapa.** Grupo desligado, raio sem o botão ligado,
+  isócrona escondida e imagem de KMZ oculta ficam fora, porque o pacote descreve
+  a imagem que vai junto.
+- **As premissas e os avisos da renda viajam junto.** Se a análise tem um aviso
+  (por exemplo, "não use estes números como fechados" num raio pequeno demais),
+  as instruções mandam deixá-lo **visível no slide**, perto dos números, e não
+  em nota de rodapé.
+- **A proporção da imagem é avisada.** Se o mapa não está em 16:9, as instruções
+  pedem para manter a proporção e deixar margem, em vez de esticar ou cortar.
+
+---
+
 ## Maker Map 3.12 — Novidades
 
 Esta atualização inclui os seguintes aprimoramentos e correções de erros:
