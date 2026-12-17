@@ -60,7 +60,7 @@
   • Margem de borda ..... censoMargemNivel() — a regra de corte que o
                           painel, a planilha e a exportação leem; é
                           PERCENTUAL (0 a 100), não fração
-  • Zoom pelo scroll .... ZOOM_VEL, aplicarZoomVel() — fator sobre as
+  • Zoom pelo scroll .... ZOOM_VEL, aplicarZoomVel(), zoomShiftInstalar() — fator sobre as
                           duas taxas da MapLibre (roda e trackpad),
                           escolhido em Configurações
   • Novidades ........... NOVIDADES (fim do arquivo; 1ª entrada = VERSAO),
@@ -1428,6 +1428,7 @@
     <div class="cfg-pref">
       <div class="cfg-lbl">Velocidade do zoom pelo scroll</div>
       <div class="seg" id="cfgZoomSeg" style="box-shadow:none">
+        <button type="button" data-vel="preciso">Preciso</button>
         <button type="button" data-vel="lento">Lento</button>
         <!-- "medio" nasce marcado porque é o padrão: se algo quebrar antes de
              syncZoomVel(), o segmentado mostra o estado mais provável em vez de
@@ -1437,7 +1438,9 @@
       </div>
       <p class="e-hint">Vale para a roda do mouse e para o scroll de dois dedos
       ou a pinça no trackpad — que usa uma taxa 4,5× maior por unidade de
-      rolagem. <b>Rápido</b> é a velocidade original do mapa.</p>
+      rolagem. <b>Rápido</b> é a velocidade original do mapa. Para um ajuste
+      fino na hora, <b>segure Shift</b> enquanto gira: o zoom fica 4× mais lento
+      que o escolhido aqui.</p>
     </div>
     <p class="cfg-desc">Os <b>KMZ e a edição do mapa</b> ficam em <b>Meus Projetos</b> (botão no topo); use <b>Salvar Projeto</b> para criar um. O quadro de <b>Novos Negócios</b> é guardado automaticamente, à parte dos projetos.</p>
     <div class="cfg-sobre"><span>Maker Map <b id="verAtual">—</b></span>
@@ -2117,7 +2120,12 @@ var EXPORT_MAX = 4096;
 // projeto de 2024 não deve reabrir com a velocidade de scroll de 2024.
 var ZOOM_KEY = 'makermap.zoom';
 // Fator sobre as taxas originais da biblioteca: 'rapido' É a original.
-var ZOOM_VEL = { lento:0.25, medio:0.5, rapido:1 };
+// 'preciso' (3.14): metade do Lento. Num clique isolado de roda de PC
+// (100 px) dá ~0,02 nível de zoom, contra ~0,04 no Lento, ~0,08 no Médio e
+// ~0,15 no Rápido (sigmoide do ScrollZoomHandler). O valor absoluto depende
+// do equipamento — um tique de mouse de Mac (4 px) dá bem menos —; a
+// proporção entre os degraus é a mesma em todos.
+var ZOOM_VEL = { preciso:0.125, lento:0.25, medio:0.5, rapido:1 };
 var ZOOM_VEL_PADRAO = 'medio';
 var zoomVel = ZOOM_VEL_PADRAO;
 function zoomVelValida(v){
@@ -2131,9 +2139,12 @@ try{ var zvSalvo = localStorage.getItem(ZOOM_KEY); if(zoomVelValida(zvSalvo)) zo
 // 1/100 (trackpad e um clique isolado de roda) e wheelZoomRate 1/450.
 var ZOOM_TAXA_TRACKPAD = 1/100, ZOOM_TAXA_RODA = 1/450;
 function zoomFator(){ return ZOOM_VEL[zoomVelValida(zoomVel) ? zoomVel : ZOOM_VEL_PADRAO]; }
-function aplicarZoomVel(){
+function aplicarZoomVel(){ zoomTaxas(1); }
+// As duas taxas da MapLibre = original × velocidade escolhida × m
+// (m = 1/4 enquanto Shift está apertado; ver zoomShiftInstalar).
+function zoomTaxas(m){
   if(!map || !map.scrollZoom) return;
-  var f = zoomFator();
+  var f = zoomFator() * m;
   map.scrollZoom.setZoomRate(ZOOM_TAXA_TRACKPAD * f);
   map.scrollZoom.setWheelZoomRate(ZOOM_TAXA_RODA * f);
 }
@@ -2142,6 +2153,63 @@ function syncZoomVel(){
   seg.querySelectorAll('button').forEach(function(b){
     b.classList.toggle('on', b.getAttribute('data-vel') === zoomVel);
   });
+}
+// ── Shift + roda = zoom fino (3.14) ──
+// A MapLibre 4.7.1 tem um zoom fino com Shift (ScrollZoomHandler.wheel():
+// "if (e.shiftKey && value) value = value / 4"), mas ele não serve:
+//  1. Num clique ISOLADO de roda ele guarda _lastValue ANTES de dividir, e
+//     é _lastValue que o _onTimeout usa: com Shift o zoom saía igual.
+//  2. Quase todo navegador transforma Shift+roda do mouse em rolagem
+//     LATERAL (deltaX, deltaY = 0), e a biblioteca só lê deltaY.
+// E DIVIDIR O VALOR TAMBÉM NÃO SERVE (a primeira versão disto fazia isso, e
+// a revisão mediu): a MapLibre decide roda × trackpad pelo TAMANHO de cada
+// valor (|v| < 4, ou |Δt·v| < 200 numa rajada, é trackpad), e no modo
+// trackpad o zoom por unidade é 4,5× maior. Um tique de mouse de Mac (8 a
+// 16 px) dividido por 4 virava "trackpad" e o Shift saía 1,12× MAIS GROSSO
+// que sem Shift; uma roda de PC girada rápido, idem.
+// Então o valor vai INTACTO — a biblioteca vê exatamente o que veria sem
+// Shift — e o ÷4 vai na TAXA, ajustada a cada evento (renderFrame lê as
+// taxas depois): com Shift, taxa/4; sem, a da velocidade escolhida. O
+// evento com Shift é reenviado SEM Shift, para a divisão da própria
+// biblioteca (a do item 1) não somar à nossa no caso contínuo.
+var ZOOM_SHIFT_FATOR = 4;
+var zoomShiftUltVert = 0;   // último evento com componente vertical (ms)
+// O evento reenviado passa de novo por este ouvinte, agora sem Shift: sem
+// esta marca, ele devolveria a taxa ao normal ANTES de a MapLibre usá-la e
+// o Shift não faria nada (medido: razão 1,000). dispatchEvent é síncrono,
+// então a marca vale exatamente durante o reenvio.
+var zoomShiftReenviando = false;
+function zoomShiftInstalar(){
+  var el = map && map.getCanvasContainer && map.getCanvasContainer();
+  if(!el || el.__zoomShift) return;
+  el.__zoomShift = true;
+  el.addEventListener('wheel', function(e){
+    if(zoomShiftReenviando) return;                         // o nosso próprio reenvio
+    if(e.ctrlKey || e.metaKey){ zoomTaxas(1); return; }   // pinça do trackpad: intocada
+    if(!e.shiftKey){ zoomTaxas(1); return; }               // sem Shift: nada muda além da taxa normal
+    // deltaMode ANTES dos deltas: o Firefox passa a reportar em pixels se
+    // um delta for lido primeiro, e a MapLibre (que lê o modo primeiro)
+    // veria outra escala no caso com Shift.
+    var modo = e.deltaMode, dy = e.deltaY, dx = e.deltaX, agora = performance.now(), d;
+    if(dy){ d = dy; zoomShiftUltVert = agora; }
+    // Só lateral: é o giro que o navegador virou de lado. Mas um quadro
+    // só-lateral NO MEIO de um deslize vertical de trackpad é ruído, de
+    // sinal sem relação com o zoom — é descartado.
+    else if(dx && agora - zoomShiftUltVert > 400) d = dx;
+    else d = 0;
+    e.preventDefault();
+    e.stopPropagation();
+    if(!d) return;
+    zoomTaxas(1/ZOOM_SHIFT_FATOR);
+    zoomShiftReenviando = true;
+    try{
+      (e.target || el).dispatchEvent(new WheelEvent('wheel', {
+        deltaX:0, deltaY:d, deltaZ:0, deltaMode:modo,
+        clientX:e.clientX, clientY:e.clientY, screenX:e.screenX, screenY:e.screenY,
+        altKey:e.altKey, bubbles:true, cancelable:true, composed:true
+      }));
+    }finally{ zoomShiftReenviando = false; }
+  }, {capture:true, passive:false});
 }
 function setZoomVel(v){
   if(!zoomVelValida(v) || v === zoomVel) return;
@@ -2171,6 +2239,7 @@ fetch('https://tiles.openfreemap.org/styles/positron')
     // Antes de qualquer interação: a preferência já foi lida do localStorage
     // e as taxas do scroll valem desde o primeiro giro de roda.
     aplicarZoomVel();
+    zoomShiftInstalar();
     map.addControl(new maplibregl.NavigationControl({showCompass:true, visualizePitch:false}), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({unit:'metric'}), 'bottom-left');
     let ultimoErroToast = 0;
@@ -9866,6 +9935,9 @@ async function pacoteGerar(btn){
 // Data = dia em que a versão foi ao ar (merge no main).
 // ══════════════════════════════════════════════════════════════════
 const NOVIDADES = [
+  {v:'3.14', data:'2026-12-17', titulo:'Zoom mais preciso', itens:[
+    'Configurações: nova velocidade Preciso para o zoom pela roda do mouse e pelo trackpad.',
+    'Segure Shift enquanto gira a roda ou rola no trackpad: o zoom fica 4× mais fino.']},
   {v:'3.13', data:'2026-12-15', titulo:'Pacote para apresentação', itens:[
     'Exportar imagem: baixe um .zip com o mapa, os dados e as instruções para montar slides.',
     'Envie o .zip ao Claude e peça "Siga o arquivo instrucoes.md": ele monta a apresentação de PowerPoint.',
