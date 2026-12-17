@@ -5,6 +5,32 @@ Numeração no estilo iOS (`MAIOR.MENOR.CORREÇÃO`). A convenção está descri
 
 ---
 
+## Maker Map 3.15 — Vias por tipo
+
+Esta atualização inclui os seguintes aprimoramentos e correções de erros:
+
+- **A seção Vias da Edição agora mostra os sete tipos de via**, cada um com cor,
+  espessura, opacidade, contorno e liga/desliga próprios: Autoestradas (em
+  Rodovias); Expressas, Primárias, Secundárias e Terciárias (em Avenidas);
+  Locais e Serviço (em Ruas). Antes só apareciam três.
+- **Os grupos continuam lá.** A linha de cada grupo (Rodovias, Avenidas, Ruas)
+  muda todos os tipos dele de uma vez; depois, qualquer tipo pode ser ajustado
+  sozinho. Quando os tipos de um grupo estão diferentes entre si, a cor do grupo
+  fica com borda tracejada e o slider fica esmaecido; a caixa de liga/desliga
+  fica "meio marcada" quando só alguns tipos estão ligados.
+- Antes, o controle "Primárias" também pintava as vias expressas, as secundárias
+  e as terciárias, e "Locais" também pintava as vias de serviço, porque o mapa de
+  fundo desenha esses tipos juntos. Agora cada um é separado.
+- Sem mexer em nada, o mapa sai exatamente como antes, em todas as paletas e no
+  satélite. **Projetos salvos antes desta versão** reabrem iguais: a cor que
+  estava em Primárias passa a valer para Expressas, Secundárias e Terciárias, e
+  a de Locais para Serviço.
+- As vias expressas ficam no grupo Avenidas, e não em Rodovias, porque é assim
+  que o mapa de fundo as desenha e é com "Avenidas principais" que elas sobem em
+  **Sobre a máscara**.
+
+---
+
 ## Maker Map 3.14 — Zoom mais preciso
 
 Esta atualização inclui os seguintes aprimoramentos e correções de erros:
