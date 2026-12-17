@@ -11,11 +11,14 @@ Esta atualização inclui os seguintes aprimoramentos e correções de erros:
 
 - **Nova velocidade "Preciso"** para o zoom pela roda do mouse e pelo trackpad, em
   **Configurações** (clique no seu nome, no topo). Cada clique da roda aproxima
-  metade do que aproxima no Lento: mais ou menos 0,02 de nível de zoom, contra
-  0,04 no Lento, 0,08 no Médio (o padrão) e 0,15 no Rápido.
+  metade do que aproxima no Lento. Numa roda comum de PC isso dá mais ou menos
+  0,02 de nível de zoom por clique, contra 0,04 no Lento, 0,08 no Médio (o
+  padrão) e 0,15 no Rápido; num mouse de Mac os valores são menores, mas a
+  proporção entre as velocidades é a mesma.
 - **Segure Shift enquanto gira a roda ou rola no trackpad** para um zoom 4×
   mais fino que a velocidade escolhida, só naquele momento. É o jeito de fazer o
-  ajuste final do enquadramento sem deixar o zoom do dia a dia lento.
+  ajuste final do enquadramento sem deixar o zoom do dia a dia lento. Vale para
+  roda de PC, mouse de Mac e trackpad.
 - Antes, segurar Shift não fazia nada com a roda do mouse: a maioria dos
   navegadores transforma Shift+roda em rolagem para o lado, que o mapa ignorava.
 
