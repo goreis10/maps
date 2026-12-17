@@ -16,6 +16,8 @@
   • Satélite híbrido .... setSat()         — cores/larguras por modo
   • Vias (tiers) ........ tierDe(), classificarTiers(), viaCfg,
                           aplicarTierEstilo(), larguraFinal()
+  • Vias por tipo (3.15)  dividirViasPorTipo(), VIA_DIV, idBase(),
+                          viasGrupoSync() — uma camada por tipo
   • Máscara spotlight ... construirMascara() — mundo + furos saneados
                           (anelLimpo/anelOrientado: winding correto)
   • Pilha sobre o véu ... tierAcima(), aplicarPilhaAcima(), ordemAcima
@@ -714,7 +716,15 @@
   .grid-edit input[type=color]{width:24px;height:22px;border:1px solid var(--line);border-radius:5px;padding:0;cursor:pointer;background:none;justify-self:center}
   .grid-edit label{font-size:var(--fs-2);display:flex;align-items:center;gap:5px;min-width:0;margin:0;color:var(--ink)}
   .grid-edit label span,.grid-edit>.e-nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .grid-vias{display:grid;grid-template-columns:70px 24px 1fr 1fr 24px 1fr}
+  .grid-vias{display:grid;grid-template-columns:108px 24px 1fr 1fr 24px 1fr}
+  /* 3.15: a linha do grupo manda em todos os tipos dele; os tipos vêm recuados abaixo */
+  .grid-vias.via-grupo{margin-top:var(--sp-2);border-top:1px solid var(--line);padding-top:var(--sp-2)}
+  .grid-vias.via-grupo label span{font-size:var(--fs-1);font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+  .grid-vias.via-tipo label{padding-left:8px}
+  .grid-vias.via-tipo label span{color:var(--ink-2)}
+  /* tipos com valores diferentes: o controle do grupo mostra o do primeiro — cor tracejada, slider esmaecido */
+  .grid-vias input[type=color].misto{border-style:dashed;border-color:var(--ink-3)}
+  .grid-vias input[type=range].misto{opacity:.55}
   .grid-rot{display:grid;grid-template-columns:58px 20px 24px 1fr 24px 1fr}
   .grid-head{gap:7px;padding:6px var(--sp-4) 2px;font-size:var(--fs-0);font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-3);text-align:center}
   .grid-head>span{overflow:hidden}
@@ -944,7 +954,7 @@
       <div class="e-hint">Desmarcado = spotlight (glebas abertas).</div>
     </details>
     <details id="secVias"><summary>Vias</summary><div id="edVias"></div>
-      <div class="e-hint">Sliders: espessura (20–300%) e opacidade. Cor vale nos dois fundos; contorno escurece automático.</div>
+      <div class="e-hint">A linha do grupo (Rodovias, Avenidas, Ruas) muda todos os tipos dele de uma vez; cada tipo abaixo pode ser ajustado sozinho. Cor tracejada ou slider esmaecido no grupo = tipos diferentes entre si. Sliders: espessura (20–300%) e opacidade. Cor vale nos dois fundos; contorno escurece automático.</div>
     </details>
     <details id="secSobreMascara"><summary>Sobre a máscara</summary>
       <div id="acimaLista">
@@ -1940,7 +1950,10 @@ function paletaOps(l, PAL){
   var ops = [];
   // Só mexe em camadas do basemap (têm 'source-layer') ou no fundo.
   if (l.type !== 'background' && !l['source-layer']) return ops;
-  var id = (l.id||'').toLowerCase();
+  // idBase: a cópia de uma via por tipo (3.15) é pintada pelo id da camada
+  // de onde veio, para a paleta pintar exatamente como antes da divisão e
+  // nenhuma regra por substring depender do nome que demos à cópia.
+  var id = idBase(l.id||'').toLowerCase();
   var sl = (l['source-layer']||'').toLowerCase();
   function P(k,v){ ops.push({t:'p',k:k,v:v}); }
   function T(cor){ ops.push({t:'p',k:'text-color',v:cor}); ops.push({t:'p',k:'text-halo-color',v:PAL.halo}); ops.push({t:'p',k:'text-halo-width',v:1.2}); }
@@ -2016,6 +2029,81 @@ function aplicarPaleta(style, palName){
       else l.layout = Object.assign({}, l.layout, {[op.k]: op.v});
     });
   });
+  return style;
+}
+
+// ── Vias por tipo (3.15) ──
+// O positron desenha as vias em poucas camadas: `highway_major_*` leva
+// trunk, primary, secondary e tertiary juntas, e `highway_minor` leva minor,
+// service e track. Por isso a seção Vias só conseguia oferecer três dos sete
+// tipos de SUBVIAS — o controle "Primárias" pintava também expressas,
+// secundárias e terciárias, e "Locais" pintava as de serviço.
+// Aqui, ANTES de o mapa existir, cada camada dessas vira uma cópia por tipo:
+// mesmo paint e layout, filtro original AND a lista de classes daquele tipo.
+// As cópias ficam no lugar da original, do tipo menos importante para o mais
+// importante (o último desenha por cima), e cada contorno continua abaixo de
+// todos os miolos, porque a divisão é feita camada a camada.
+// VIA_DIV lembra de onde cada cópia veio: idBase() devolve o id original, que
+// é o que a paleta, o satélite e "Sobre a máscara" consultam — o mapa sai
+// idêntico ao de antes até o usuário mexer num tipo.
+// Uma falha aqui não derruba nada: o estilo segue com as camadas originais e
+// a seção volta a mostrar só os tipos que têm camada própria.
+var CLASSE_SUB = {motorway:'autoestrada', trunk:'expressa', primary:'primaria',
+  secondary:'secundaria', tertiary:'terciaria', minor:'local', track:'local', path:'local', service:'servico'};
+var VIA_DIV = {};   // id da cópia -> {base, sub}
+function idBase(id){ return (VIA_DIV[id] && VIA_DIV[id].base) || id; }
+// Acha no filtro a lista de classes: ["match",["get","class"],[...],true,false]
+// (expressão) ou ["in","class",...] (sintaxe antiga). Qualquer outra forma
+// (uma classe só, match com vários ramos) devolve null e a camada fica inteira.
+// SÓ desce por "all": a cópia é `all(original, classes do tipo)`, o que só
+// seleciona o que a original selecionava se a lista for uma condição
+// obrigatória. Sob "!", "any", "none" ou "case" a lista não diz quais classes
+// a camada desenha — dividir por ela produziria cópias vazias (ou perderia o
+// ramo do "any"), em silêncio, sem exceção que acionasse o retorno à camada
+// original. O estilo é buscado sem versão fixa, então isso tem de valer para o
+// filtro que o OpenFreeMap vier a servir, não só para o de hoje.
+function classesDoFiltro(f){
+  var achado = null;
+  (function andar(n){
+    if (achado || !Array.isArray(n)) return;
+    if (n[0]==='match' && n.length===5 && Array.isArray(n[1]) && n[1][0]==='get' && n[1][1]==='class'
+        && Array.isArray(n[2]) && n[3]===true && n[4]===false){ achado = {classes:n[2].slice(), legado:false}; return; }
+    if (n[0]==='in' && n[1]==='class' && n.length>3){ achado = {classes:n.slice(2), legado:true}; return; }
+    if (n[0]==='all') n.slice(1).forEach(andar);
+  })(f);
+  return achado;
+}
+function dividirViasPorTipo(style){
+  try{
+    var ordemSub = SUBVIAS.map(function(s){ return s.k; });
+    var saida = [], div = {};
+    style.layers.forEach(function(l){
+      var id = (l.id||'').toLowerCase();
+      if (l['source-layer']!=='transportation' || l.type!=='line'
+          || id.includes('rail') || id.includes('transit') || id.includes('ferry')){ saida.push(l); return; }
+      var c = classesDoFiltro(l.filter);
+      if (!c){ saida.push(l); return; }
+      var porSub = {};
+      c.classes.forEach(function(k){
+        var s = CLASSE_SUB[k] || subDeNome(l.id);   // classe desconhecida: fica no tipo da camada
+        (porSub[s] = porSub[s] || []).push(k);
+      });
+      var subs = Object.keys(porSub);
+      if (subs.length < 2){ saida.push(l); return; }
+      subs.sort(function(a,b){ return ordemSub.indexOf(b) - ordemSub.indexOf(a); });
+      subs.forEach(function(s){
+        var nl = JSON.parse(JSON.stringify(l));
+        var extra = c.legado ? ['in','class'].concat(porSub[s])
+                             : ['match',['get','class'],porSub[s],true,false];
+        nl.id = l.id + '--' + s;
+        nl.filter = ['all', l.filter, extra];
+        div[nl.id] = {base:l.id, sub:s};
+        saida.push(nl);
+      });
+    });
+    style.layers = saida;
+    Object.assign(VIA_DIV, div);   // só depois de tudo dar certo
+  }catch(e){ console.error('vias por tipo', e); }
   return style;
 }
 
@@ -2225,7 +2313,7 @@ fetch('https://tiles.openfreemap.org/styles/positron')
   .then(style=>{
     map = new maplibregl.Map({
       container:'map',
-      style: aplicarPaleta(style, paletaAtual),
+      style: aplicarPaleta(dividirViasPorTipo(style), paletaAtual),
       bounds: [[minX,minY],[maxX,maxY]],
       fitBoundsOptions:{padding:60},
       preserveDrawingBuffer:true,
@@ -2654,22 +2742,32 @@ const COR_SAT = { rodovia:'#FFAA33', via:'#F2D399', rodoviaBorda:'#6B3A00', viaB
 const viasOrigCor = {};   // id -> line-color original
 const viasOrigCas = {};   // casing id -> {w, c} originais
 function corSat(id){
-  const i = id.toLowerCase();
+  const i = idBase(id).toLowerCase();
   return (i.includes('motorway') || i.includes('trunk')) ? COR_SAT.rodovia : COR_SAT.via;
 }
 // tiers de vias para elevação acima da máscara
 const viasTiers = {rodovia:[], avenida:[], rua:[]};
 const origAfter = {};
+// Pelo id da camada ORIGINAL do positron: uma cópia por tipo (3.15) sobe
+// sobre a máscara e pinta no satélite exatamente como a camada de onde veio.
 function tierDe(id){
-  const i = id.toLowerCase();
+  const i = idBase(id).toLowerCase();
   if (i.includes('motorway') || i.includes('trunk') || i.includes('shield')) return 'rodovia';
   if (i.includes('primary') || i.includes('secondary') || i.includes('tertiary') || i.includes('major')) return 'avenida';
   return 'rua';
 }
-// subníveis das vias, agrupados sob os macros rodovia/avenida/rua
+// subníveis das vias, agrupados sob os macros rodovia/avenida/rua.
+// A ORDEM aqui é a ordem de importância: dividirViasPorTipo() desenha o
+// último por baixo e o primeiro por cima.
+// "Expressas" (class=trunk) mora em AVENIDAS desde a 3.15, e não em
+// Rodovias: o positron desenha trunk na mesma camada das primárias, a
+// paleta a pinta como avenida, e "Avenidas principais" em Sobre a máscara
+// sempre a levantou. Pô-la sob Rodovias no editor faria o grupo dizer uma
+// coisa e a máscara fazer outra — ou, para alinhar, mudaria o desenho de
+// projetos salvos. Até a 3.14 ela ficava escondida (não tinha camada).
 const SUBVIAS = [
   {k:'autoestrada', curto:'Autoestradas',  macro:'rodovia', on:true,  cor:'#F5C9B8'},
-  {k:'expressa',    curto:'Vias expressas', macro:'rodovia', on:true,  cor:'#F5C9B8'},
+  {k:'expressa',    curto:'Expressas',      macro:'avenida', on:true,  cor:'#FFFFFF'},
   {k:'primaria',    curto:'Primárias',      macro:'avenida', on:true,  cor:'#FFFFFF'},
   {k:'secundaria',  curto:'Secundárias',    macro:'avenida', on:true,  cor:'#FFFFFF'},
   {k:'terciaria',   curto:'Terciárias',     macro:'avenida', on:true,  cor:'#FFFFFF'},
@@ -2677,6 +2775,10 @@ const SUBVIAS = [
   {k:'servico',     curto:'Serviço',        macro:'rua',     on:false, cor:'#FFFFFF'}
 ];
 function subDe(id){
+  if (VIA_DIV[id]) return VIA_DIV[id].sub;
+  return subDeNome(id);
+}
+function subDeNome(id){
   const i = id.toLowerCase();
   if (i.includes('motorway') || i.includes('shield')) return 'autoestrada';
   if (i.includes('trunk')) return 'expressa';
@@ -4372,6 +4474,7 @@ function montarEditor(){
       ref.contCor.value = escurecer(t.cor, 0.45);
       ref.esp.value = 100; ref.op.value = 100; ref.contEsp.value = 100;
     });
+    if(window.__viasGrupoSync) window.__viasGrupoSync();
     lblUi.forEach((t)=>{
       const ref = lblRowRefs[t.k]; if(!ref) return;
       const d = LBL_PADRAO[t.k];
@@ -4434,35 +4537,93 @@ function montarEditor(){
   edVias.appendChild(viasHead);
   const viasRowRefs = {};       // sub -> campos
   const viasSubRowEls = {};     // sub -> [linha]
-  const viasMacroEls = {};      // macro -> cabeçalho
-  macrosUi.forEach(mac=>{
-    const head = document.createElement('div');
-    head.className = 'e-subhead';
-    head.textContent = mac.nome;
-    edVias.appendChild(head);
-    viasMacroEls[mac.k] = head;
-    SUBVIAS.filter(s=> s.macro===mac.k).forEach(t=>{
-      const cfg = viaCfg[t.k];
-      const row = document.createElement('div');
-      row.className='grid-edit grid-vias';
-      row.innerHTML = `<label><input type="checkbox" ${cfg.on?'checked':''}><span>${t.curto}</span></label>
-        <input type="color" value="${t.cor}" title="cor da via">
+  const viasMacroEls = {};      // macro -> linha do grupo
+  const viasGrupoRefs = {};     // macro -> campos da linha do grupo
+  // Cada linha (grupo ou tipo) tem os mesmos seis controles, na mesma grade.
+  function linhaViaHTML(nome, cor, contCor, on, titulo){
+    return `<label title="${titulo}"><input type="checkbox" ${on?'checked':''}><span>${nome}</span></label>
+        <input type="color" value="${cor}" title="cor da via">
         <input type="range" min="20" max="300" value="100" title="espessura (%)">
         <input type="range" min="0" max="100" value="100" title="opacidade (%)">
-        <input type="color" value="${cfg.contCor || escurecer(t.cor, 0.45)}" title="cor do contorno">
+        <input type="color" value="${contCor}" title="cor do contorno">
         <input type="range" min="20" max="300" value="100" title="espessura do contorno (%)">`;
-      const ins = row.querySelectorAll('input');
-      const chk=ins[0], cor=ins[1], esp=ins[2], op=ins[3], contCor=ins[4], contEsp=ins[5];
-      chk.onchange     = e=>{ cfg.on = e.target.checked; aplicarTierEstilo(t.k); };
-      cor.oninput      = e=>{ cfg.cor = e.target.value; aplicarTierEstilo(t.k); };
-      esp.oninput      = e=>{ cfg.esp = (+e.target.value)/100; aplicarTierEstilo(t.k); };
-      op.oninput       = e=>{ cfg.op = (+e.target.value)/100; aplicarTierEstilo(t.k); };
-      contCor.oninput  = e=>{ cfg.contCor = e.target.value; aplicarTierEstilo(t.k); };
-      contEsp.oninput  = e=>{ cfg.contEsp = (+e.target.value)/100; aplicarTierEstilo(t.k); };
+  }
+  function camposVia(row){
+    const ins = row.querySelectorAll('input');
+    return {chk:ins[0], cor:ins[1], esp:ins[2], op:ins[3], contCor:ins[4], contEsp:ins[5]};
+  }
+  // O que a linha de um grupo resume: os tipos que existem no mapa carregado
+  // (um tipo sem camada não pode deixar o grupo eternamente "misto").
+  function tiposDoGrupo(mk){
+    const todos = SUBVIAS.filter(s=> s.macro===mk);
+    const comCamada = todos.filter(s=> (viasSubTiers[s.k]||[]).length > 0);
+    return comCamada.length ? comCamada : todos;
+  }
+  const VIA_CAMPOS = ['cor','esp','op','contCor','contEsp'];
+  // A linha do grupo MOSTRA o valor comum dos tipos; se eles divergem, mostra
+  // o do primeiro, marca o controle como .misto e a caixa fica indeterminada.
+  // Só escreve nos inputs do grupo — nunca nos tipos nem no mapa.
+  function viasGrupoSync(mk){
+    const g = viasGrupoRefs[mk]; if(!g) return;
+    const refs = tiposDoGrupo(mk).map(t=> viasRowRefs[t.k]).filter(Boolean);
+    if(!refs.length) return;
+    const ons = refs.map(r=> r.chk.checked);
+    g.chk.checked = ons.every(Boolean);
+    g.chk.indeterminate = !g.chk.checked && ons.some(Boolean);
+    VIA_CAMPOS.forEach(function(c){
+      const vals = refs.map(r=> r[c].value);
+      const igual = vals.every(v=> v === vals[0]);
+      g[c].value = vals[0];
+      g[c].classList.toggle('misto', !igual);
+      g[c].title = g[c].title.replace(/ — .*$/, '') + (igual ? '' : ' — os tipos estão diferentes; mexer aqui iguala todos');
+    });
+  }
+  window.__viasGrupoSync = function(){ macrosUi.forEach(m=> viasGrupoSync(m.k)); };
+  macrosUi.forEach(mac=>{
+    const tiposMac = SUBVIAS.filter(s=> s.macro===mac.k);
+    const t0 = tiposMac[0];
+    // linha do GRUPO: mexer nela aplica o mesmo valor a todos os tipos do grupo
+    const head = document.createElement('div');
+    head.className = 'grid-edit grid-vias via-grupo';
+    head.innerHTML = linhaViaHTML(mac.nome, t0.cor, viaCfg[t0.k].contCor || escurecer(t0.cor, 0.45),
+      tiposMac.some(t=> viaCfg[t.k].on), 'vale para todos os tipos de '+mac.nome.toLowerCase());
+    edVias.appendChild(head);
+    viasMacroEls[mac.k] = head;
+    const g = viasGrupoRefs[mac.k] = camposVia(head);
+    // aplica a TODOS os tipos do grupo — inclusive os sem camada neste
+    // mapa, para o grupo valer de verdade se outro estilo os trouxer
+    function noGrupo(campo, valor, ler){
+      tiposMac.forEach(t=>{
+        const cfg = viaCfg[t.k], ref = viasRowRefs[t.k];
+        cfg[campo] = valor;
+        if(ref) ler(ref);
+        aplicarTierEstilo(t.k);
+      });
+      viasGrupoSync(mac.k);
+    }
+    g.chk.onchange    = e=>{ const v=e.target.checked; noGrupo('on', v, r=> r.chk.checked = v); };
+    g.cor.oninput     = e=>{ const v=e.target.value; noGrupo('cor', v, r=> r.cor.value = v); };
+    g.esp.oninput     = e=>{ const v=e.target.value; noGrupo('esp', (+v)/100, r=> r.esp.value = v); };
+    g.op.oninput      = e=>{ const v=e.target.value; noGrupo('op', (+v)/100, r=> r.op.value = v); };
+    g.contCor.oninput = e=>{ const v=e.target.value; noGrupo('contCor', v, r=> r.contCor.value = v); };
+    g.contEsp.oninput = e=>{ const v=e.target.value; noGrupo('contEsp', (+v)/100, r=> r.contEsp.value = v); };
+    tiposMac.forEach(t=>{
+      const cfg = viaCfg[t.k];
+      const row = document.createElement('div');
+      row.className='grid-edit grid-vias via-tipo';
+      row.innerHTML = linhaViaHTML(t.curto, t.cor, cfg.contCor || escurecer(t.cor, 0.45), cfg.on, t.curto);
+      const {chk, cor, esp, op, contCor, contEsp} = camposVia(row);
+      chk.onchange     = e=>{ cfg.on = e.target.checked; aplicarTierEstilo(t.k); viasGrupoSync(mac.k); };
+      cor.oninput      = e=>{ cfg.cor = e.target.value; aplicarTierEstilo(t.k); viasGrupoSync(mac.k); };
+      esp.oninput      = e=>{ cfg.esp = (+e.target.value)/100; aplicarTierEstilo(t.k); viasGrupoSync(mac.k); };
+      op.oninput       = e=>{ cfg.op = (+e.target.value)/100; aplicarTierEstilo(t.k); viasGrupoSync(mac.k); };
+      contCor.oninput  = e=>{ cfg.contCor = e.target.value; aplicarTierEstilo(t.k); viasGrupoSync(mac.k); };
+      contEsp.oninput  = e=>{ cfg.contEsp = (+e.target.value)/100; aplicarTierEstilo(t.k); viasGrupoSync(mac.k); };
       edVias.appendChild(row);
       viasRowRefs[t.k] = {chk, cor, contCor, esp, op, contEsp};
       viasSubRowEls[t.k] = [row];
     });
+    viasGrupoSync(mac.k);
   });
   // mostra só os subníveis que realmente existem no mapa carregado
   function ajustarViasUI(){
@@ -4474,6 +4635,7 @@ function montarEditor(){
         if(tem) algum = true;
       });
       if(viasMacroEls[mac.k]) viasMacroEls[mac.k].style.display = algum ? '' : 'none';
+      viasGrupoSync(mac.k);
     });
   }
   window.__ajustarViasUI = ajustarViasUI;
@@ -4622,6 +4784,7 @@ function montarEditor(){
              op: +document.getElementById('edMaskOp').value,
              cobre: maskCobreGlebas },
       vias: JSON.parse(JSON.stringify(viaCfg)),
+      viasTipos: 1,   // 3.15: cada tipo de via tem camada própria (ver aplicarEstado)
       lbl:  JSON.parse(JSON.stringify(lblCfg)),
       acima:{ ordem: ordemAcima.slice(),
               rod: document.getElementById('edViaRod').checked,
@@ -4640,16 +4803,30 @@ function montarEditor(){
       pickDesligar();
 
       // vias (config + fundo) e inputs da seção Vias
-      Object.keys(viaCfg).forEach(function(k){ if(s.vias && s.vias[k]) Object.assign(viaCfg[k], s.vias[k]); });
+      // Projeto anterior à 3.15: "Primárias" era a camada que também desenhava
+      // expressas, secundárias e terciárias, e "Locais" a que desenhava as de
+      // serviço. Agora cada uma tem camada própria, então quem salvou uma cor
+      // em Primárias reabriria com só um quarto das avenidas nessa cor. O que
+      // valia para a camada passa a valer para cada tipo que ela continha.
+      var sVias = s.vias;
+      if(sVias && !s.viasTipos){
+        sVias = JSON.parse(JSON.stringify(sVias));
+        if(sVias.primaria) ['expressa','secundaria','terciaria'].forEach(function(k){ sVias[k] = Object.assign({}, sVias.primaria); });
+        if(sVias.local) sVias.servico = Object.assign({}, sVias.local);
+      }
+      Object.keys(viaCfg).forEach(function(k){ if(sVias && sVias[k]) Object.assign(viaCfg[k], sVias[k]); });
       setSat(!!s.sat);
       SUBVIAS.forEach(function(t){
         var cfg=viaCfg[t.k], ref=viasRowRefs[t.k]; if(!ref) return;
-        ref.chk.checked=!!cfg.on; if(cfg.cor) ref.cor.value=cfg.cor;
+        // sem cor própria o input volta ao padrão do tipo, e não fica com a
+        // cor do projeto aberto antes deste
+        ref.chk.checked=!!cfg.on; ref.cor.value = cfg.cor || t.cor;
         ref.contCor.value = cfg.contCor || escurecer(t.cor,0.45);
         ref.esp.value=Math.round((cfg.esp||1)*100);
         ref.op.value=Math.round((cfg.op!=null?cfg.op:1)*100);
         ref.contEsp.value=Math.round((cfg.contEsp||1)*100);
       });
+      if(window.__viasGrupoSync) window.__viasGrupoSync();
 
       // rótulos do basemap
       if(s.lbl) Object.keys(lblCfg).forEach(function(k){ if(s.lbl[k]) Object.assign(lblCfg[k], s.lbl[k]); });
@@ -9935,6 +10112,12 @@ async function pacoteGerar(btn){
 // Data = dia em que a versão foi ao ar (merge no main).
 // ══════════════════════════════════════════════════════════════════
 const NOVIDADES = [
+  {v:'3.15', data:'2026-12-17', titulo:'Vias por tipo', itens:[
+    'Edição › Vias: os sete tipos de via aparecem, cada um com cor, espessura e contorno próprios.',
+    'A linha de cada grupo (Rodovias, Avenidas, Ruas) muda todos os tipos dele de uma vez.',
+    'Cor tracejada ou slider esmaecido no grupo = os tipos dele estão diferentes entre si.',
+    'Projetos salvos antes reabrem iguais: a cor de Primárias vale para as outras avenidas.'
+  ]},
   {v:'3.14', data:'2026-12-17', titulo:'Zoom mais preciso', itens:[
     'Configurações: nova velocidade Preciso para o zoom pela roda do mouse e pelo trackpad.',
     'Segure Shift enquanto gira a roda ou rola no trackpad: o zoom fica 4× mais fino.']},
