@@ -2802,12 +2802,15 @@ function ehNomeVia(l){
 }
 function ehElevavel(l){ return ehViaLinha(l) || ehNomeVia(l); }
 const viasNomes = {rodovia:[], avenida:[], rua:[]};
-// Posição ORIGINAL de cada camada do mapa base, gravada uma vez no carregamento.
+// Posição ORIGINAL de cada camada abaixo do véu, gravada uma vez no carregamento.
 // É o que devolve uma camada ao lugar certo quando ela desce de cima do véu.
 const ordemBase = {};
 function classificarTiers(){
   const layers = map.getStyle().layers;
-  layers.forEach((l,i)=>{ if (l['source-layer'] && !(l.id in ordemBase)) ordemBase[l.id] = i; });
+  // tudo o que está abaixo do véu, inclusive o 'satelite' (sem source-layer):
+  // assim um rótulo que desce nunca pula por cima da imagem de satélite
+  const iMasc = layers.findIndex(l=> l.id === 'mascara');
+  layers.forEach((l,i)=>{ if ((iMasc < 0 || i < iMasc) && !(l.id in ordemBase)) ordemBase[l.id] = i; });
   layers.forEach((l,i)=>{
     if (!ehElevavel(l)) return;
     (ehViaLinha(l) ? viasTiers : viasNomes)[tierDe(l.id)].push(l.id);
@@ -2892,7 +2895,7 @@ function tierAcima(tier, on){
 function voltarAoLugar(id){
   if (!map.getLayer(id)) return;
   const n = ordemBase[id];
-  if (n == null){   // camada que não é do mapa base: comportamento antigo
+  if (n == null){   // camada que não estava abaixo do véu no carregamento: âncora antiga, ou logo abaixo do véu
     const b = origAfter[id];
     if (b && map.getLayer(b)) map.moveLayer(id, b); else map.moveLayer(id, 'mascara');
     return;
@@ -10141,8 +10144,9 @@ async function pacoteGerar(btn){
 // ══════════════════════════════════════════════════════════════════
 const NOVIDADES = [
   {v:'3.15.1', data:'2026-12-17', itens:[
+    'Abrir um projeto ou usar Restaurar padrão não muda mais a ordem das vias e dos rótulos.',
     'Sobre a máscara: desmarcar um grupo devolve as vias e os rótulos à posição original.',
-    'As avenidas não ficam mais por cima das rodovias depois de subir e descer sobre o véu.'
+    'Ruas não ficam mais por cima das avenidas, nem avenidas por cima das rodovias.'
   ]},
   {v:'3.15', data:'2026-12-17', titulo:'Vias por tipo', itens:[
     'Edição › Vias: os sete tipos de via aparecem, cada um com cor, espessura e contorno próprios.',
