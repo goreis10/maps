@@ -5,6 +5,22 @@ Numeração no estilo iOS (`MAIOR.MENOR.CORREÇÃO`). A convenção está descri
 
 ---
 
+## Maker Map 3.15.1
+
+Esta atualização inclui os seguintes aprimoramentos e correções de erros:
+
+- **Abrir um projeto salvo ou usar "Restaurar padrão" não muda mais a ordem
+  das vias.** Antes, mesmo sem nada marcado em Sobre a máscara, essas duas
+  ações reorganizavam as camadas: as ruas passavam a ser desenhadas por cima das
+  avenidas, e as avenidas por cima das rodovias, nos cruzamentos.
+- Em **Sobre a máscara**, marcar e depois desmarcar um grupo de vias agora
+  devolve cada via exatamente à posição original.
+- O mesmo vale para "Demais rótulos": ao desmarcar, eles voltam à posição de
+  antes, em vez de ficarem acima dos nomes de rua e de cidade — o que mudava
+  quais nomes apareciam quando dois disputavam o mesmo espaço.
+
+---
+
 ## Maker Map 3.15 — Vias por tipo
 
 Esta atualização inclui os seguintes aprimoramentos e correções de erros:
