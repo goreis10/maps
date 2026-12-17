@@ -5,6 +5,22 @@ Numeração no estilo iOS (`MAIOR.MENOR.CORREÇÃO`). A convenção está descri
 
 ---
 
+## Maker Map 3.14 — Zoom mais preciso
+
+Esta atualização inclui os seguintes aprimoramentos e correções de erros:
+
+- **Nova velocidade "Preciso"** para o zoom pela roda do mouse e pelo trackpad, em
+  **Configurações** (clique no seu nome, no topo). Cada clique da roda aproxima
+  metade do que aproxima no Lento: mais ou menos 0,02 de nível de zoom, contra
+  0,04 no Lento, 0,08 no Médio (o padrão) e 0,15 no Rápido.
+- **Segure Shift enquanto gira a roda ou rola no trackpad** para um zoom 4×
+  mais fino que a velocidade escolhida, só naquele momento. É o jeito de fazer o
+  ajuste final do enquadramento sem deixar o zoom do dia a dia lento.
+- Antes, segurar Shift não fazia nada com a roda do mouse: a maioria dos
+  navegadores transforma Shift+roda em rolagem para o lado, que o mapa ignorava.
+
+---
+
 ## Maker Map 3.13 — Pacote para apresentação
 
 Esta atualização inclui os seguintes aprimoramentos e correções de erros:
